@@ -183,6 +183,41 @@ fleet then replaces `eval_deepswe.py`'s inline warm-pool management.
 Requires R2E-Gym, which isn't on PyPI — install it from its checkout
 (`pip install -e path/to/R2E-Gym`). There is no `r2egym` extra.
 
+### OpenHands adapter (`adapters.openhands`) — MLPerf RLVR and `CodeActAgent`
+
+The **OpenHands adapter** binds a fleet-pre-warmed pod into OpenHands' `Runtime` (`FleetOpenHandsRuntime`), so `CodeActAgent` and MLPerf LLM post-training reinforcement learning (RLVR) rollouts run directly against pre-warmed sandbox pools without cold container starts.
+
+```python
+from agent_sandbox_rl import SandboxFleet, FleetConfig, ClusterConfig
+from agent_sandbox_rl.adapters.swebench import SweBenchSource
+from agent_sandbox_rl.adapters.openhands import make_fleet_openhands_runtime
+from openhands.agenthub.codeact_agent import CodeActAgent
+from openhands.controller import AgentController
+
+fleet = SandboxFleet(FleetConfig(clusters=[ClusterConfig(namespace=NS)],
+                                 max_concurrent=MAX_CONCURRENT))
+fleet.load_tasks(SweBenchSource(limit=100, keep_row=True))   # keep_row REQUIRED for reward
+
+def rollout(task, handle):
+    runtime = make_fleet_openhands_runtime(handle)
+    try:
+        agent = CodeActAgent(llm=policy_llm, config=agent_config)
+        controller = AgentController(agent=agent, runtime=runtime, max_iterations=15)
+        controller.run()
+        return runtime.compute_reward()           # MLPerf verifiable binary reward {0.0, 1.0}
+    finally:
+        runtime.close()                           # safe no-op teardown; fleet owns the pod
+
+results = fleet.run(rollout, strategy="sliding", concurrency=MAX_CONCURRENT)
+```
+
+Contracts:
+- **`keep_row=True`** stores the full dataset row under `task.metadata["ds"]`, enabling `runtime.compute_reward()` to evaluate the test patch against `/testbed` according to MLPerf rules.
+- **Router-free & Daemonless:** All `CmdRunAction` and file operations are executed via Kubernetes `exec` and `stream` APIs without requiring an in-container HTTP daemon.
+- **Gym Compatibility:** Also implements `get_task_instruction()` and `step(action)` for direct integration into NeMo Gym or Tunix `SWEEnv`.
+
+Requires OpenHands (`pip install openhands-ai`).
+
 ### Training loop (agentic GRPO): warm + recycle env
 
 tunix's agentic GRPO learner owns the episode loop — it builds one env per rollout

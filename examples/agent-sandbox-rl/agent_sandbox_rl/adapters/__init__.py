@@ -12,4 +12,4 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Workload adapters: turn a specific benchmark/dataset into generic `Task`s."""
+"""Workload adapters: dataset loaders (SWE-bench) and framework runtimes (R2E-Gym, OpenHands)."""
